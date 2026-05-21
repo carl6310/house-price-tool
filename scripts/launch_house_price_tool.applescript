@@ -1,0 +1,1 @@
+do shell script "cd /Users/gtjunshi/Desktop/house-price-tool && export PYTHONPATH=src && nohup /usr/bin/arch -arm64 /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -m house_price_tool.gui >/tmp/house-price-tool-gui.log 2>&1 &"

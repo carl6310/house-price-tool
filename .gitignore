@@ -1,0 +1,17 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local/generated Excel artifacts may contain client or project data.
+outputs/
+
+# Generated macOS app bundle and iconset.
+build/
+*.app/
+
+# Local logs
+*.log
+
