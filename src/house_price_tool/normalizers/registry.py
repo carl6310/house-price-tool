@@ -18,6 +18,8 @@ from house_price_tool.normalizers.common import FormatMismatchError
 from house_price_tool.schema import STANDARD_COLUMNS, as_number, as_text, normalize_standard_columns
 from house_price_tool.workbook import write_dataframe_sheets
 
+NORMALIZED_SHEET_SUFFIX = "_整理后"
+
 
 @dataclass
 class NormalizeResult:
@@ -46,7 +48,9 @@ def _is_standard_header(data: pd.DataFrame) -> bool:
 
 def _safe_sheet_name(name: str) -> str:
     cleaned = "".join(ch for ch in name if ch not in r"[]:*?/\\")
-    return f"{cleaned[:24]}_整理后"
+    while cleaned.endswith(NORMALIZED_SHEET_SUFFIX):
+        cleaned = cleaned[: -len(NORMALIZED_SHEET_SUFFIX)]
+    return f"{cleaned[:24]}{NORMALIZED_SHEET_SUFFIX}"
 
 
 def _house_key(row: pd.Series) -> tuple[str, str, int] | None:
@@ -75,6 +79,30 @@ def _load_house_type_overrides(path: Path, sheet_name: str) -> dict[tuple[str, s
         if key is not None and pd.notna(house_type) and as_text(house_type):
             overrides[key] = house_type
     return overrides
+
+
+def _remove_stale_chained_sheets(path: Path, output_sheets: set[str]) -> list[str]:
+    if not path.exists() or not output_sheets:
+        return []
+
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path)
+    removed: list[str] = []
+    try:
+        for sheet_name in list(workbook.sheetnames):
+            if sheet_name in output_sheets:
+                continue
+            if NORMALIZED_SHEET_SUFFIX not in sheet_name:
+                continue
+            if _safe_sheet_name(sheet_name) in output_sheets:
+                workbook.remove(workbook[sheet_name])
+                removed.append(sheet_name)
+        if removed:
+            workbook.save(path)
+    finally:
+        workbook.close()
+    return removed
 
 
 def _apply_house_type_overrides(
@@ -152,9 +180,15 @@ def normalize_workbook(
             continue
 
         output_sheet = _safe_sheet_name(sheet_name)
+        if output_sheet in sheets_to_write:
+            skipped.append(SkipResult(sheet_name, f"与已整理工作表 {output_sheet} 重名，已跳过重复来源"))
+            continue
         normalized = _apply_house_type_overrides(normalized, existing_house_types.get(output_sheet, {}))
         sheets_to_write[output_sheet] = normalized[STANDARD_COLUMNS]
         converted.append(NormalizeResult(sheet_name, output_sheet, len(normalized), parser_name))
+
+    for sheet_name in _remove_stale_chained_sheets(output_path, set(sheets_to_write)):
+        skipped.append(SkipResult(sheet_name, "已清理历史重复整理表"))
 
     write_dataframe_sheets(output_path, sheets_to_write)
     return converted, skipped

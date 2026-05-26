@@ -4,25 +4,8 @@ from typing import Any
 
 import pandas as pd
 
-from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, parse_dash_room
+from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, latest_building_before, parse_dash_room
 from house_price_tool.schema import as_number, as_text, with_sequence
-
-
-def _latest_building_before(
-    building_positions: list[tuple[int, int, str]],
-    header_row: int,
-    group_col: int,
-) -> str | None:
-    candidates = [
-        (row, col, building)
-        for row, col, building in building_positions
-        if row < header_row and col <= group_col
-    ]
-    if not candidates:
-        candidates = [(row, col, building) for row, col, building in building_positions if row < header_row]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda item: (item[0], item[1]))[2]
 
 
 def _room_groups(header: list[str]) -> list[int]:
@@ -61,7 +44,7 @@ def normalize(data: pd.DataFrame, default_house_type: str | None = None) -> pd.D
         for row_idx in range(header_row + 1, data.shape[0]):
             row_has_record = False
             for room_col in group_starts:
-                building = _latest_building_before(building_positions, header_row, room_col)
+                building = latest_building_before(building_positions, header_row, room_col)
                 if building is None:
                     continue
                 parsed_room = parse_dash_room(data.iat[row_idx, room_col])

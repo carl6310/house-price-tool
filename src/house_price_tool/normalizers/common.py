@@ -49,3 +49,21 @@ def infer_house_type(unit_type: str, default_house_type: str | None) -> str:
     if "叠" in unit_type:
         return "叠墅"
     return "住宅"
+
+
+def latest_building_before(
+    building_positions: list[tuple[int, int, str]],
+    header_row: int,
+    ref_col: int,
+) -> str | None:
+    """Return the building label closest to *ref_col* that appears before *header_row*."""
+    candidates = [
+        (row, col, building)
+        for row, col, building in building_positions
+        if row < header_row and col <= ref_col
+    ]
+    if not candidates:
+        candidates = [(row, col, building) for row, col, building in building_positions if row < header_row]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: (item[0], item[1]))[2]

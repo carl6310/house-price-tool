@@ -5,17 +5,29 @@ from dataclasses import dataclass, field
 
 logger = logging.getLogger("house_price_tool")
 
+# --- Constants ---
+COLS_PER_ROOM = 6
+
 
 def setup_logging() -> None:
-    """Configure logging. Call once from CLI/GUI entry point."""
-    logging.addLevelName(logging.INFO, "信息")
-    logging.addLevelName(logging.WARNING, "警告")
-    logging.addLevelName(logging.ERROR, "错误")
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s - %(levelname)s - %(message)s",
-        handlers=[logging.StreamHandler()],
-    )
+    """Configure logging. Call once from CLI/GUI entry point.
+
+    Idempotent: skips handler creation if the logger already has handlers,
+    and only renames level names on the first call.
+    """
+    # Avoid overwriting global logging level names on repeated calls
+    if not getattr(setup_logging, "_level_names_set", False):
+        logging.addLevelName(logging.INFO, "信息")
+        logging.addLevelName(logging.WARNING, "警告")
+        logging.addLevelName(logging.ERROR, "错误")
+        setup_logging._level_names_set = True
+
+    # Avoid duplicate handlers when called multiple times
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
 
 
 @dataclass

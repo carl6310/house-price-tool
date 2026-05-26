@@ -17,6 +17,7 @@ class ValidationResult:
 
     passed: bool
     errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
     allow_continue: bool = False
     price_mismatches: pd.DataFrame = field(default_factory=pd.DataFrame)
 
@@ -41,9 +42,104 @@ def format_validation_message(result: ValidationResult, include_prompt: bool = F
         "检测到数据异常 (含非法字符或逻辑错误):\n\n"
         + "\n".join(result.errors)
     )
+    if result.warnings:
+        message += "\n\n警告:\n" + "\n".join(result.warnings)
     if include_prompt:
         message += "\n\n建议先修正 Excel 文件。\n是否忽略错误继续处理？"
     return message
+
+
+def _check_duplicates(data: pd.DataFrame) -> list[str]:
+    """检查 幢号+单元号+室号 重复记录"""
+    warnings = []
+    dup_cols = ['幢号', '单元号', '室号']
+    if all(c in data.columns for c in dup_cols):
+        duplicates = data[data.duplicated(subset=dup_cols, keep=False)]
+        if not duplicates.empty:
+            dup_groups = duplicates.groupby(dup_cols).size().reset_index(name='count')
+            count = len(dup_groups)
+            warnings.append(f"发现 {count} 组重复记录 (幢号+单元号+室号)")
+            for _, row in dup_groups.head(3).iterrows():
+                warnings.append(
+                    f"  - {row['幢号']}幢{row['单元号']}单元{row['室号']}室: "
+                    f"重复 {row['count']} 条"
+                )
+            if count > 3:
+                warnings.append("  ... (更多省略)")
+    return warnings
+
+
+def _check_outliers(data: pd.DataFrame) -> list[str]:
+    """异常值检测：面积<1 或 价格IQR离群"""
+    warnings = []
+
+    # 面积 < 1
+    if '面积' in data.columns:
+        area = pd.to_numeric(data['面积'], errors='coerce')
+        tiny = data[area.notna() & (area < 1)]
+        if not tiny.empty:
+            warnings.append(f"发现 {len(tiny)} 条面积 < 1 的记录")
+            for _, row in tiny.head(3).iterrows():
+                building = row.get('幢号', '?')
+                unit = row.get('单元号', '?')
+                room = row.get('室号', '?')
+                warnings.append(f"  - {building}幢{unit}单元{room}室: 面积={row['面积']}")
+
+    # 总价 IQR 离群检测
+    if '总价' in data.columns:
+        total = pd.to_numeric(data['总价'], errors='coerce').dropna()
+        if len(total) >= 4:
+            q1 = total.quantile(0.25)
+            q3 = total.quantile(0.75)
+            iqr = q3 - q1
+            lower_bound = q1 - 3.0 * iqr
+            upper_bound = q3 + 3.0 * iqr
+            outlier_mask = (total < lower_bound) | (total > upper_bound)
+            outliers = data.loc[total[outlier_mask].index]
+            if not outliers.empty:
+                warnings.append(
+                    f"发现 {len(outliers)} 条总价离群值 "
+                    f"(IQR: {lower_bound:.0f} ~ {upper_bound:.0f})"
+                )
+                for _, row in outliers.head(3).iterrows():
+                    building = row.get('幢号', '?')
+                    unit = row.get('单元号', '?')
+                    room = row.get('室号', '?')
+                    warnings.append(
+                        f"  - {building}幢{unit}单元{room}室: 总价={row['总价']}"
+                    )
+
+    # 单价 IQR 离群检测
+    unit_price_col = None
+    for c in data.columns:
+        if '单价' in str(c):
+            unit_price_col = c
+            break
+
+    if unit_price_col and unit_price_col in data.columns:
+        up = pd.to_numeric(data[unit_price_col], errors='coerce').dropna()
+        if len(up) >= 4:
+            q1 = up.quantile(0.25)
+            q3 = up.quantile(0.75)
+            iqr = q3 - q1
+            lower_bound = q1 - 3.0 * iqr
+            upper_bound = q3 + 3.0 * iqr
+            outlier_mask = (up < lower_bound) | (up > upper_bound)
+            outliers = data.loc[up[outlier_mask].index]
+            if not outliers.empty:
+                warnings.append(
+                    f"发现 {len(outliers)} 条单价离群值 "
+                    f"(IQR: {lower_bound:.0f} ~ {upper_bound:.0f})"
+                )
+                for _, row in outliers.head(3).iterrows():
+                    building = row.get('幢号', '?')
+                    unit = row.get('单元号', '?')
+                    room = row.get('室号', '?')
+                    warnings.append(
+                        f"  - {building}幢{unit}单元{room}室: {unit_price_col}={row[unit_price_col]}"
+                    )
+
+    return warnings
 
 
 def validate_input_data(data: pd.DataFrame) -> ValidationResult:
@@ -53,6 +149,7 @@ def validate_input_data(data: pd.DataFrame) -> ValidationResult:
     """
     logger.info("开始数据逻辑校验...")
     errors = []
+    warnings = []
     price_mismatches = pd.DataFrame()
 
     # 定义需要检查的数值列
@@ -139,6 +236,16 @@ def validate_input_data(data: pd.DataFrame) -> ValidationResult:
                     })
                 price_mismatches = pd.DataFrame(mismatch_rows)
 
+    # 4. 检查重复记录
+    warnings.extend(_check_duplicates(data))
+
+    # 5. 异常值检测
+    warnings.extend(_check_outliers(data))
+
+    # Log warnings
+    for w in warnings:
+        logger.warning(w)
+
     if errors:
         logger.warning("数据校验发现问题")
         for line in errors:
@@ -146,9 +253,16 @@ def validate_input_data(data: pd.DataFrame) -> ValidationResult:
         return ValidationResult(
             passed=False,
             errors=errors,
+            warnings=warnings,
             allow_continue=False,
             price_mismatches=price_mismatches,
         )
 
     logger.info("数据逻辑校验通过。")
-    return ValidationResult(passed=True, errors=[], allow_continue=True, price_mismatches=price_mismatches)
+    return ValidationResult(
+        passed=True,
+        errors=[],
+        warnings=warnings,
+        allow_continue=True,
+        price_mismatches=price_mismatches,
+    )
