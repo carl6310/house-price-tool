@@ -4,6 +4,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -14,6 +15,8 @@ APP_PATH = ROOT / "房价整理工作台.app"
 MACOS_DIR = APP_PATH / "Contents" / "MacOS"
 RESOURCES_DIR = APP_PATH / "Contents" / "Resources"
 ICONSET_DIR = ROOT / "build" / "HousePriceTool.iconset"
+FRONTEND_DIR = ROOT / "frontend"
+FRONTEND_DIST = FRONTEND_DIR / "dist"
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -84,7 +87,21 @@ def _make_icon() -> None:
     )
 
 
+def _build_frontend() -> None:
+    if not (FRONTEND_DIR / "package.json").exists():
+        raise FileNotFoundError(f"missing frontend package.json: {FRONTEND_DIR}")
+
+    if not shutil.which("npm"):
+        raise RuntimeError("npm is required to build the pywebview frontend")
+
+    if not (FRONTEND_DIR / "node_modules").exists():
+        subprocess.run(["npm", "ci"], cwd=FRONTEND_DIR, check=True)
+
+    subprocess.run(["npm", "run", "build"], cwd=FRONTEND_DIR, check=True)
+
+
 def build_app() -> None:
+    _build_frontend()
     if APP_PATH.exists():
         shutil.rmtree(APP_PATH)
     MACOS_DIR.mkdir(parents=True)
@@ -95,6 +112,7 @@ def build_app() -> None:
         "CFBundleDisplayName": "房价整理工作台",
         "CFBundleExecutable": "HousePriceTool",
         "CFBundleIconFile": "AppIcon",
+        "CFBundleIconName": "AppIcon",
         "CFBundleIdentifier": "local.house-price-tool.workspace",
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": "房价整理工作台",
@@ -109,6 +127,7 @@ def build_app() -> None:
         plistlib.dump(plist, handle)
 
     shutil.copytree(ROOT / "src", RESOURCES_DIR / "src", dirs_exist_ok=True)
+    shutil.copytree(FRONTEND_DIST, RESOURCES_DIR / "frontend" / "dist", dirs_exist_ok=True)
 
     python_launcher = """from __future__ import annotations
 
@@ -119,18 +138,33 @@ from pathlib import Path
 resources_dir = Path(__file__).resolve().parent
 source_dir = resources_dir / "src"
 sys.path.insert(0, str(source_dir))
-runpy.run_module("house_price_tool.gui", run_name="__main__")
+runpy.run_module("house_price_tool.web_main", run_name="__main__")
 """
     _write_text(RESOURCES_DIR / "launcher.py", python_launcher)
 
+    python_bin = sys.executable
     launcher = f"""#!/bin/zsh
 set -e
 PROJECT_DIR="{ROOT}"
-OUTPUT_DIR="$HOME/Library/Application Support/HousePriceTool/outputs"
+OUTPUT_DIR="$PROJECT_DIR/outputs"
 mkdir -p "$OUTPUT_DIR"
-PYTHON_BIN="/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
-if [[ ! -x "$PYTHON_BIN" ]]; then
-  PYTHON_BIN="$(command -v python3)"
+PYTHON_CANDIDATES=(
+  "$PROJECT_DIR/.venv/bin/python3"
+  "$PROJECT_DIR/.venv/bin/python"
+  "{python_bin}"
+  "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
+  "$(command -v python3)"
+)
+PYTHON_BIN=""
+for candidate in "${{PYTHON_CANDIDATES[@]}}"; do
+  if [[ -x "$candidate" ]]; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "no usable python found" >> /tmp/house-price-tool-gui.log
+  exit 1
 fi
 echo "launch $(date) project=$PROJECT_DIR python=$PYTHON_BIN" >> /tmp/house-price-tool-gui.log
 exec env HOUSE_PRICE_TOOL_OUTPUT_DIR="$OUTPUT_DIR" /usr/bin/arch -arm64 "$PYTHON_BIN" "$PROJECT_DIR/房价整理工作台.app/Contents/Resources/launcher.py" >> /tmp/house-price-tool-gui.log 2>&1

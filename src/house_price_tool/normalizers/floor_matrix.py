@@ -4,25 +4,8 @@ from typing import Any
 
 import pandas as pd
 
-from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, is_building_label, is_room_no
+from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, is_building_label, is_room_no, latest_building_before
 from house_price_tool.schema import as_number, as_text, with_sequence
-
-
-def _latest_building_before(
-    building_positions: list[tuple[int, int, str]],
-    header_row: int,
-    section_col: int,
-) -> str | None:
-    candidates = [
-        (row, col, building)
-        for row, col, building in building_positions
-        if row < header_row and col <= section_col
-    ]
-    if not candidates:
-        candidates = [(row, col, building) for row, col, building in building_positions if row < header_row]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda item: (item[0], item[1]))[2]
 
 
 def _find_next_header_or_building_row(data: pd.DataFrame, start_row: int) -> int:
@@ -60,7 +43,7 @@ def normalize(data: pd.DataFrame, default_house_type: str | None = None) -> pd.D
         for section_idx in range(len(section_cols) - 1):
             section_col = section_cols[section_idx]
             next_section_col = section_cols[section_idx + 1]
-            building = _latest_building_before(building_positions, header_row, section_col)
+            building = latest_building_before(building_positions, header_row, section_col)
             if building is None:
                 continue
 

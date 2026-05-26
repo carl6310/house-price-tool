@@ -8,7 +8,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from .config import logger, AppConfig
+from .config import logger, AppConfig, COLS_PER_ROOM
 
 
 def preprocess_data(data: pd.DataFrame, config: AppConfig) -> pd.DataFrame:
@@ -190,7 +190,7 @@ def create_price_detail_table(data: pd.DataFrame) -> pd.DataFrame:
         if not room_suffixes:
             continue
         floors = sorted(group['楼层'].unique(), reverse=True)
-        total_width = len(room_suffixes) * 6
+        total_width = len(room_suffixes) * COLS_PER_ROOM
         
         # 使用 MultiIndex 加速逐格查找
         indexed_group = group.set_index(['室号_尾号', '楼层']).sort_index()
@@ -217,8 +217,8 @@ def create_price_detail_table(data: pd.DataFrame) -> pd.DataFrame:
             r_data = group[group['室号_尾号'] == r_suf]
             avg_price = r_data['均价'].mean() if not r_data.empty else 0
 
-            row_rooms.extend([f"{str(r_suf).zfill(2)}室"] + [""] * 5)
-            row_avgs.extend([f"整列均价: {int(round(avg_price))}元/m²"] + [""] * 5)
+            row_rooms.extend([f"{str(r_suf).zfill(2)}室"] + [""] * (COLS_PER_ROOM - 1))
+            row_avgs.extend([f"整列均价: {int(round(avg_price))}元/m²"] + [""] * (COLS_PER_ROOM - 1))
             row_cols.extend(['室号', '面积', '单价', '总价', '层差', '日照'])
 
         rows.extend([row_rooms, row_avgs, row_cols])
@@ -242,7 +242,7 @@ def create_price_detail_table(data: pd.DataFrame) -> pd.DataFrame:
                         ""
                     ])
                 except KeyError:
-                    row_data.extend([""] * 6)
+                    row_data.extend([""] * COLS_PER_ROOM)
             rows.append(row_data)
         rows.append([""] * total_width)
 
@@ -279,9 +279,8 @@ def create_unit_type_stats(data: pd.DataFrame) -> pd.DataFrame:
 
 
 # --- Sheet 5: 房价分布 ---
-def process_price_distribution(data: pd.DataFrame, writer: pd.ExcelWriter,
-                                sheet_name: str) -> None:
-    """生成"房价分布"表"""
+def process_price_distribution(data: pd.DataFrame) -> pd.DataFrame:
+    """生成"房价分布"表，返回 DataFrame。"""
     data = data.copy()
     all_rows = []
     groups = sorted(data.groupby(['幢号', '单元号']), key=lambda x: (x[0][0], x[0][1]))
@@ -311,11 +310,13 @@ def process_price_distribution(data: pd.DataFrame, writer: pd.ExcelWriter,
         all_rows.extend([row_building, row_unit, row_title, row_max, row_min, row_avg, []])
 
     if all_rows:
-        pd.DataFrame(all_rows).to_excel(writer, sheet_name=sheet_name, index=False, header=False)
+        return pd.DataFrame(all_rows)
+    return pd.DataFrame()
 
 
 def collect_summary_stats(data: pd.DataFrame) -> dict:
     """收集处理结果摘要统计"""
+    total_area = round(float(data['面积'].sum()), 2)
     min_price = int(round(data['总价'].min() / 10000))
     max_price = int(round(data['总价'].max() / 10000))
     min_area = round(data['面积'].min(), 1)
@@ -325,6 +326,9 @@ def collect_summary_stats(data: pd.DataFrame) -> dict:
         'total_units': len(data),
         'buildings': data['幢号'].nunique(),
         'unit_types': data['户型'].nunique(),
+        'total_area': total_area,
+        'min_price': min_price,
+        'max_price': max_price,
         'price_range': f"{min_price}万 ~ {max_price}万",
         'area_range': f"{min_area}㎡ ~ {max_area}㎡"
     }

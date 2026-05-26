@@ -12,6 +12,115 @@
   -> analyze: 标准长表生成分析 Sheet
 ```
 
+## 安装
+
+### 基础安装（仅命令行）
+
+```bash
+pip install .
+```
+
+### 可编辑模式开发安装
+
+```bash
+pip install -e .
+```
+
+### 包含 GUI 依赖
+
+```bash
+pip install -e ".[gui]"
+```
+
+## 依赖
+
+### 核心依赖
+
+| 包 | 用途 |
+|---|---|
+| `numpy` | 数值计算 |
+| `openpyxl` | Excel 读写 |
+| `pandas` | 数据处理 |
+
+### GUI 可选依赖（`gui` extra）
+
+| 包 | 用途 |
+|---|---|
+| `pillow` | 图标渲染 |
+| `pywebview` | 原生窗口 + Vue 前端容器 |
+| `sv_ttk` | Sun Valley 主题（Tkinter） |
+
+### 开发 / 构建
+
+| 包 | 用途 |
+|---|---|
+| `Node.js 18+ / npm` | 构建 Vue 前端 |
+| `setuptools>=64` | 构建后端 |
+| `ruff` | 代码检查 / 格式化 |
+| `pytest` | 测试框架 |
+
+## 架构
+
+```mermaid
+graph TD
+    subgraph 入口
+        CLI["cli.py<br/>命令行入口"]
+        GUI["web_main.py<br/>pywebview 图形界面"]
+        TKG["gui.py<br/>Tkinter 回退入口"]
+    end
+
+    subgraph 核心
+        SCHEMA["schema.py<br/>标准字段定义"]
+        WORKBOOK["workbook.py<br/>工作簿读写"]
+    end
+
+    subgraph 整理层 normalizers
+        REG["registry.py<br/>格式自动识别"]
+        FM["floor_matrix.py"]
+        AFM["actual_floor_matrix.py"]
+        FRG["floor_room_grid.py"]
+        HB["horizontal_blocks.py"]
+        VD["vertical_detail.py"]
+        FPG["filing_price_grid.py"]
+        CIG["customer_intent_grid.py"]
+        COM["common.py<br/>公共工具"]
+    end
+
+    subgraph 分析层 analyzer
+        PROC["processor.py<br/>统计计算"]
+        FMT["formatter.py<br/>Excel 格式化"]
+        RPT["report.py<br/>报告生成"]
+        VAL["validator.py<br/>数据校验"]
+        CFG["config.py<br/>分析配置"]
+    end
+
+    CLI --> SCHEMA
+    CLI --> REG
+    CLI --> PROC
+    GUI --> SCHEMA
+    GUI --> REG
+    GUI --> PROC
+    TKG --> SCHEMA
+
+    REG --> FM
+    REG --> AFM
+    REG --> FRG
+    REG --> HB
+    REG --> VD
+    REG --> FPG
+    REG --> CIG
+
+    FM --> COM
+    AFM --> COM
+    FRG --> COM
+    CIG --> COM
+
+    PROC --> FMT
+    PROC --> RPT
+    PROC --> VAL
+    PROC --> CFG
+```
+
 ## 标准字段
 
 标准表字段固定为：
@@ -50,22 +159,34 @@
 
 - `整理标准表` 会生成一个 `原文件名_整理后.xlsx`。
 - `生成分析表` 会把分析结果继续写入这个整理文件，不再额外生成第二个文件。
-- 命令行 `run` 仍可一步生成 `原文件名_整理分析后.xlsx`，但图形界面默认按“先整理、改户型、再分析”的流程走。
+- 命令行 `run` 仍可一步生成 `原文件名_整理分析后.xlsx`，但图形界面默认按"先整理、改户型、再分析"的流程走。
 
 重建 Mac 启动器：
 
 ```bash
-cd /Users/gtjunshi/Desktop/house-price-tool
+cd <project-root>
 python3 scripts/build_mac_app.py
 ```
 
-说明：Git 仓库不提交本地生成的 `.app`、`build/` 和 `outputs/`。clone 到新机器后需要先按上面的命令重建 `.app`。
+说明：打包脚本会自动执行前端构建；Git 仓库不提交本地生成的 `.app`、`build/`、`frontend/dist/` 和 `outputs/`。clone 到新机器后需要先按上面的命令重建 `.app`。
 
-也可以从命令行打开：
+也可以从命令行打开 GUI：
 
 ```bash
-cd /Users/gtjunshi/Desktop/house-price-tool
-PYTHONPATH=src python3 -m house_price_tool.gui
+python3 -m house_price_tool.web_main
+```
+
+Tkinter 旧界面仍保留为回退入口：
+
+```bash
+python3 -m house_price_tool.gui
+```
+
+前端开发可单独启动 Vite，开发模式会使用 mock API：
+
+```bash
+cd frontend
+npm run dev
 ```
 
 ### 命令行
@@ -73,29 +194,42 @@ PYTHONPATH=src python3 -m house_price_tool.gui
 整理全部可识别 sheet：
 
 ```bash
-cd /Users/gtjunshi/Desktop/house-price-tool
-PYTHONPATH=src python3 -m house_price_tool normalize /path/input.xlsx --all
+house-price-tool normalize /path/input.xlsx --all
 ```
 
 分析标准表：
 
 ```bash
-PYTHONPATH=src python3 -m house_price_tool analyze /path/normalized.xlsx -s Sheet1_整理后 -i 50
+house-price-tool analyze /path/normalized.xlsx -s Sheet1_整理后 -i 50
 ```
 
 一步完成：
 
 ```bash
-PYTHONPATH=src python3 -m house_price_tool run /path/input.xlsx --all -i 50
+house-price-tool run /path/input.xlsx --all -i 50
 ```
 
 `run` 默认只输出一个 `原文件名_整理分析后.xlsx`。如果需要保留单独的整理阶段文件，再显式传 `--normalized-output`。
 
-命令行默认输出统一放在项目目录的 `outputs/` 里，避免散落在微信下载目录或桌面。
-双击 `.app` 启动时，输出放在 `~/Library/Application Support/HousePriceTool/outputs/`，可直接用界面里的 `打开结果` 或 `打开文件夹` 查看。
+图形界面和命令行的输出都统一放在项目目录的 `outputs/` 里，避免散落在微信下载目录、桌面或系统隐藏目录。
+也可以直接用界面里的 `打开结果` 或 `打开文件夹` 查看。
 
 ## 设计原则
 
 - normalizer 负责识别各种原始表
 - analyzer 只处理标准长表
 - 新格式只新增 parser，不改分析流程
+
+## 许可证
+
+[MIT License](LICENSE)
+
+## Changelog
+
+### v0.1.0（当前）
+
+- 支持 7 种 Excel 格式自动识别与整理
+- 分析模块：统计计算、数据校验、Excel 格式化报告输出
+- pywebview + Vue 3 GUI，保留 Tkinter 回退入口
+- CLI 入口：`normalize` / `analyze` / `run` 子命令
+- macOS `.app` 打包脚本

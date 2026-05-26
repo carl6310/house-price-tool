@@ -15,3 +15,6 @@ build/
 # Local logs
 *.log
 
+# Local browser/test screenshots and automation scratch files.
+.playwright-cli/
+output/

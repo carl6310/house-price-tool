@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=64", "setuptools-scm"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "house-price-tool"
 version = "0.1.0"
@@ -7,13 +11,23 @@ dependencies = [
     "numpy",
     "openpyxl",
     "pandas",
+]
+
+[project.optional-dependencies]
+gui = [
     "pillow",
+    "pywebview>=5.0",
     "sv_ttk",
 ]
 
 [project.scripts]
 house-price-tool = "house_price_tool.cli:main"
+house-price-tool-gui = "house_price_tool.web_main:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"

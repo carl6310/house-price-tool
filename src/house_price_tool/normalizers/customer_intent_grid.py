@@ -5,7 +5,7 @@ from typing import Any
 
 import pandas as pd
 
-from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, is_room_no
+from house_price_tool.normalizers.common import FormatMismatchError, find_building_positions, is_room_no, latest_building_before
 from house_price_tool.schema import as_number, as_text, with_sequence
 
 
@@ -48,23 +48,6 @@ def _area_group_starts(header: list[str]) -> list[int]:
         and _is_unit_price_header(header[col_idx + 1])
         and _is_total_price_header(header[col_idx + 2])
     ]
-
-
-def _latest_building_before(
-    building_positions: list[tuple[int, int, str]],
-    header_row: int,
-    group_col: int,
-) -> str | None:
-    candidates = [
-        (row, col, building)
-        for row, col, building in building_positions
-        if row < header_row and col <= group_col
-    ]
-    if not candidates:
-        candidates = [(row, col, building) for row, col, building in building_positions if row < header_row]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda item: (item[0], item[1]))[2]
 
 
 def _unit_above(data: pd.DataFrame, header_row: int, group_col: int) -> str:
@@ -143,7 +126,7 @@ def _parse_room_blocks(
             row_has_record = False
             floor_room = _floor_room_no(data.iat[row_idx, floor_col]) if floor_col is not None else None
             for room_col in group_starts:
-                building = _latest_building_before(building_positions, header_row, room_col)
+                building = latest_building_before(building_positions, header_row, room_col)
                 house_type = default_house_type or _section_before(data, header_row)
 
                 if floor_col is None:
@@ -187,7 +170,7 @@ def _parse_area_blocks(
             row_has_record = False
             for area_col in group_starts:
                 unit_no = _unit_above(data, header_row, area_col)
-                building = _latest_building_before(building_positions, header_row, area_col)
+                building = latest_building_before(building_positions, header_row, area_col)
                 house_type = default_house_type or _section_before(data, header_row)
                 row_has_record = _append_record(
                     records,

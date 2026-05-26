@@ -26,6 +26,16 @@ def apply_worksheet_format(worksheet, style_name: str) -> None:
         worksheet.column_dimensions[column_letter].width = 15
 
 
+def _has_value(value) -> bool:
+    """Shared null/empty check for cell values."""
+    if value is None:
+        return False
+    if isinstance(value, float) and math.isnan(value):
+        return False
+    value_str = str(value).strip()
+    return value_str not in {"", "nan", "None"}
+
+
 def style_detail_table(worksheet) -> None:
     """设置详细价格表样式"""
     thin = Side(style='thin', color='000000')
@@ -36,14 +46,6 @@ def style_detail_table(worksheet) -> None:
     normal_f = Font(name='微软雅黑', size=11)
     cols_per_room = 6
 
-    def has_value(value) -> bool:
-        if value is None:
-            return False
-        if isinstance(value, float) and math.isnan(value):
-            return False
-        value_str = str(value).strip()
-        return value_str not in {"", "nan", "None"}
-
     def get_block_end_col(room_row: int) -> int:
         """根据室号标题行推导当前单元块宽（按 6 列一组）"""
         if room_row > worksheet.max_row:
@@ -51,7 +53,7 @@ def style_detail_table(worksheet) -> None:
 
         last_room_start = 0
         for col in range(1, max_col + 1, cols_per_room):
-            if has_value(worksheet.cell(row=room_row, column=col).value):
+            if _has_value(worksheet.cell(row=room_row, column=col).value):
                 last_room_start = col
 
         if last_room_start == 0:
@@ -62,28 +64,28 @@ def style_detail_table(worksheet) -> None:
     for col in range(1, max_col + 1):
         worksheet.column_dimensions[get_column_letter(col)].width = 15
 
-    # 预先记录每个“幢/单元”标题行应该合并到的终止列，避免按全表最大列数粗暴合并
+    # 预先记录每个"幢/单元"标题行应该合并到的终止列，避免按全表最大列数粗暴合并
     title_row_end_col = {}
     for row_idx in range(1, worksheet.max_row + 1):
         first_val = worksheet.cell(row=row_idx, column=1).value
-        first_str = str(first_val) if has_value(first_val) else ""
+        first_str = str(first_val) if _has_value(first_val) else ""
         if "单元" in first_str and "总价" not in first_str:
             block_end_col = get_block_end_col(row_idx + 1)
             title_row_end_col[row_idx] = block_end_col
 
             if row_idx > 1:
                 prev_val = worksheet.cell(row=row_idx - 1, column=1).value
-                prev_str = str(prev_val) if has_value(prev_val) else ""
+                prev_str = str(prev_val) if _has_value(prev_val) else ""
                 if "幢" in prev_str and "总价" not in prev_str:
                     title_row_end_col[row_idx - 1] = block_end_col
 
     for row in worksheet.iter_rows():
-        if all(not has_value(c.value) for c in row):
+        if all(not _has_value(c.value) for c in row):
             worksheet.row_dimensions[row[0].row].height = 20
             continue
 
         worksheet.row_dimensions[row[0].row].height = 20
-        first_val = str(row[0].value).strip() if has_value(row[0].value) else ""
+        first_val = str(row[0].value).strip() if _has_value(row[0].value) else ""
 
         if ("幢" in first_val or "单元" in first_val) and ("总价" not in first_val):
             cell = row[0]
@@ -97,7 +99,7 @@ def style_detail_table(worksheet) -> None:
             )
         elif "整列均价" in first_val or ("室" in first_val and "号" not in first_val):
             for i in range(0, max_col, cols_per_room):
-                if i < len(row) and has_value(row[i].value):
+                if i < len(row) and _has_value(row[i].value):
                     cell = row[i]
                     cell.alignment, cell.border = align, border
                     cell.font = header_f
@@ -109,7 +111,7 @@ def style_detail_table(worksheet) -> None:
                     )
         else:
             for cell in row:
-                if has_value(cell.value):
+                if _has_value(cell.value):
                     cell.border, cell.alignment, cell.font = border, align, normal_f
 
 
@@ -127,13 +129,13 @@ def style_dist_table(worksheet) -> None:
         worksheet.column_dimensions[get_column_letter(col)].width = 12
 
     for row in worksheet.iter_rows():
-        if all(c.value in [None, ""] for c in row):
+        if all(not _has_value(c.value) for c in row):
             worksheet.row_dimensions[row[0].row].height = 15
             continue
 
         worksheet.row_dimensions[row[0].row].height = 20
         for cell in row:
-            if cell.value is not None and str(cell.value) != "":
+            if _has_value(cell.value):
                 cell.alignment, cell.border = align, border
                 val = str(cell.value)
                 if any(x in val for x in bold_keywords):
